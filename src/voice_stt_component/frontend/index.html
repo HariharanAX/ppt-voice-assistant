@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Voice STT</title>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      button { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; cursor: pointer; font-size: 14px; }
+      button:disabled { opacity: 0.6; cursor: not-allowed; }
+      #status { margin-top: 6px; font-size: 12px; color: #555; }
+    </style>
+  </head>
+  <body>
+    <button id="btn">🎤 Speak</button>
+    <div id="status">Idle</div>
+    <script>
+      // Minimal Streamlit component communication (no external lib needed)
+      function sendMessageToStreamlit(type, data) {
+        const msg = Object.assign({ isStreamlitMessage: true, type: type }, data);
+        window.parent.postMessage(msg, "*");
+      }
+
+      function setComponentReady() {
+        sendMessageToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+      }
+
+      function setFrameHeight(height) {
+        sendMessageToStreamlit("streamlit:setFrameHeight", { height: height || document.body.scrollHeight });
+      }
+
+      function setComponentValue(value) {
+        sendMessageToStreamlit("streamlit:setComponentValue", { value: value });
+      }
+
+      let currentArgs = {};
+
+      window.addEventListener("message", function(event) {
+        if (event.data.type !== "streamlit:render") return;
+        currentArgs = event.data.args || {};
+        btn.textContent = currentArgs.label || "🎤 Speak";
+        setFrameHeight();
+      });
+
+      const btn = document.getElementById("btn");
+      const status = document.getElementById("status");
+      let listening = false;
+
+      setComponentReady();
+      setFrameHeight();
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        btn.disabled = true;
+        status.textContent = "SpeechRecognition not supported in this browser";
+      } else {
+        const recognition = new SpeechRecognition();
+        recognition.lang = "en-US";
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+
+        recognition.onstart = () => {
+          listening = true;
+          status.textContent = "Listening...";
+          btn.textContent = "⏹ Stop";
+          setFrameHeight();
+        };
+
+        recognition.onresult = (event) => {
+          const transcript = event.results[0][0].transcript || "";
+          setComponentValue(transcript);
+          status.textContent = transcript ? "Heard: " + transcript : "No speech detected";
+          setFrameHeight();
+        };
+
+        recognition.onerror = (event) => {
+          status.textContent = "Error: " + event.error;
+          setComponentValue("");
+          setFrameHeight();
+        };
+
+        recognition.onend = () => {
+          listening = false;
+          btn.textContent = currentArgs.label || "🎤 Speak";
+          if (status.textContent === "Listening...") {
+            status.textContent = "Idle";
+          }
+          setFrameHeight();
+        };
+
+        btn.addEventListener("click", () => {
+          try {
+            if (!listening) {
+              recognition.start();
+            } else {
+              recognition.stop();
+            }
+          } catch (_) {
+            status.textContent = "Mic unavailable";
+            setFrameHeight();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
